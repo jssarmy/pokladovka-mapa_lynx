@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pokladovka – online prototyp v3 v3 v2</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet-polylineoffset@1.1.1/leaflet.polylineoffset.min.js"></script>
+  <style>
+    html, body, #map { height:100%; margin:0; }
+    body { font-family: Arial, sans-serif; }
+    #map { z-index:1; }
+    .panel-toggle { position:absolute; top:12px; left:12px; z-index:1100; border:0; border-radius:10px; background:#111827; color:#fff; padding:10px 12px; cursor:pointer; box-shadow:0 2px 12px rgba(0,0,0,.22); font-weight:700; }
+    .side-panel { position:absolute; top:12px; left:12px; z-index:1050; width:min(460px, calc(100vw - 24px)); max-height:calc(100vh - 24px); background:rgba(255,255,255,.98); border-radius:12px; box-shadow:0 2px 14px rgba(0,0,0,.22); overflow:hidden; transform:translateX(-108%); transition:transform .22s ease; display:flex; flex-direction:column; }
+    .side-panel.open { transform:translateX(0); }
+    .panel-header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; background:#111827; color:#fff; }
+    .panel-title { font-weight:700; font-size:15px; }
+    .panel-close { border:0; border-radius:8px; background:rgba(255,255,255,.15); color:#fff; padding:6px 9px; cursor:pointer; }
+    .panel-content { overflow:auto; padding:10px 12px 14px; }
+    .status-line { font-size:12px; padding:7px 9px; background:#f8fafc; border:1px solid #e5e7eb; border-radius:8px; color:#374151; margin-bottom:8px; }
+    .status-line.ok { background:#ecfdf5; border-color:#bbf7d0; color:#166534; }
+    .status-line.err { background:#fef2f2; border-color:#fecaca; color:#991b1b; }
+    .section { border:1px solid #e5e7eb; border-radius:10px; margin:8px 0; overflow:hidden; background:#fff; }
+    .section-header { width:100%; border:0; background:#f8fafc; padding:10px 11px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; font-weight:700; color:#111827; }
+    .section-header:hover { background:#f1f5f9; }
+    .section-body { display:none; padding:10px 11px; }
+    .section.open .section-body { display:block; }
+    .chevron { transition:transform .2s; }
+    .section.open .chevron { transform:rotate(90deg); }
+    .row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:8px 0; font-size:13px; }
+    .row label { display:flex; align-items:center; gap:7px; }
+    .muted { color:#6b7280; font-size:12px; }
+    .input, .textarea, .select { width:100%; box-sizing:border-box; padding:7px 8px; border:1px solid #cbd5e1; border-radius:7px; font:inherit; font-size:13px; background:white; }
+    .textarea { min-height:64px; resize:vertical; }
+    .small-input { width:86px; padding:5px 7px; border:1px solid #cbd5e1; border-radius:7px; font:inherit; }
+    .btn { border:0; border-radius:8px; background:#111827; color:#fff; padding:7px 9px; cursor:pointer; font-size:13px; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
+    .btn.secondary { background:#e5e7eb; color:#111827; }
+    .btn.save { background:#15803d; }
+    .btn:disabled { opacity:.55; cursor:not-allowed; }
+    .route-row { border-bottom:1px solid #f1f5f9; padding:8px 0; }
+    .route-main { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .route-name { display:flex; align-items:center; gap:8px; font-weight:700; }
+    .swatch { width:24px; height:6px; border-radius:999px; display:inline-block; }
+    .tracking-box { margin-top:8px; padding:8px; border-radius:8px; background:#f8fafc; border:1px solid #e5e7eb; }
+    .tracking-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .tracking-range { flex:1 1 150px; min-width:140px; accent-color:#111827; }
+    .tracking-km { width:70px; padding:5px 7px; border:1px solid #cbd5e1; border-radius:7px; font:inherit; }
+    .tracking-color { width:34px; height:28px; padding:1px; border:1px solid #cbd5e1; border-radius:7px; background:white; cursor:pointer; }
+    .tracking-value { min-width:78px; text-align:right; }
+    .flag-mini { position:relative; display:inline-block; width:12px; height:14px; flex:0 0 auto; }
+    .flag-mini::before { content:''; position:absolute; left:2px; top:0; width:2px; height:14px; background:#2563eb; border-radius:1px; }
+    .flag-mini::after { content:''; position:absolute; left:4px; top:1px; width:0; height:0; border-top:4px solid transparent; border-bottom:4px solid transparent; border-left:8px solid #2563eb; }
+    .camp-flag { background:transparent; border:none; }
+    .camp-flag .flag { position:relative; width:18px; height:22px; }
+    .camp-flag .flag::before { content:''; position:absolute; left:3px; top:0; width:3px; height:22px; background:#2563eb; border-radius:2px; box-shadow:0 0 0 1px rgba(0,0,0,.15); }
+    .camp-flag .flag::after { content:''; position:absolute; left:6px; top:1px; width:0; height:0; border-top:6px solid transparent; border-bottom:6px solid transparent; border-left:12px solid #2563eb; filter:drop-shadow(0 1px 0 rgba(0,0,0,.2)); }
+    .station-card { border:1px solid #e5e7eb; border-radius:8px; margin:8px 0; overflow:hidden; background:#fff; }
+    .station-head { width:100%; display:flex; justify-content:space-between; gap:8px; align-items:center; border:0; background:#fff; padding:10px; cursor:pointer; text-align:left; }
+    .station-head:hover { background:#f8fafc; }
+    .station-left { display:flex; align-items:center; gap:8px; min-width:0; }
+    .station-name { font-size:13px; font-weight:700; color:#111827; }
+    .station-routes { display:flex; align-items:center; flex-wrap:wrap; justify-content:flex-end; min-height:12px; }
+    .station-body { display:none; padding:0 10px 10px 10px; background:#fcfcfc; border-top:1px solid #f1f5f9; }
+    .station-card.open .station-body { display:block; }
+    .station-meta { font-size:12px; color:#6b7280; margin:8px 0 6px; }
+    .dot { display:inline-block; width:10px; height:10px; border-radius:50%; border:2px solid #000; flex:0 0 auto; }
+    .dot.live { background:#f59e0b; }
+    .dot.dead { background:#6b7280; }
+    .dot.camp { background:#2563eb; }
+    .mini-route { display:inline-block; width:18px; height:6px; border-radius:999px; margin-left:4px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.12); }
+    .station-grid { display:grid; grid-template-columns:1fr; gap:8px; }
+    .field label { display:block; font-size:12px; font-weight:700; color:#374151; margin:0 0 4px; }
+    .checkbox-row { display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+    .checkbox-row label { display:flex; gap:6px; align-items:center; font-size:13px; }
+    .station-actions { display:flex; gap:8px; align-items:center; justify-content:space-between; margin-top:9px; }
+    .station-save-state { font-size:12px; color:#6b7280; }
+    .popup-note { white-space:pre-wrap; max-width:260px; }
+    @media (max-width:700px) { .side-panel { width:calc(100vw - 24px); } }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <button class="panel-toggle" id="panelToggle">☰ Panel</button>
+  <aside class="side-panel" id="sidePanel">
+    <div class="panel-header">
+      <div class="panel-title">Pokladovka – online prototyp v3</div>
+      <button class="panel-close" id="panelClose">Zavřít</button>
+    </div>
+    <div class="panel-content">
+      <div id="apiStatus" class="status-line">Načítám data z Google Sheets…</div>
+
+      <div class="section open" data-section="routes">
+        <button class="section-header" type="button"><span>Trasy + tábořiště</span><span class="chevron">›</span></button>
+        <div class="section-body" id="routesSection"></div>
+      </div>
+
+      <div class="section" data-section="settings">
+        <button class="section-header" type="button"><span>Nastavení</span><span class="chevron">›</span></button>
+        <div class="section-body">
+          <div class="field">
+            <label>Jméno upravujícího</label>
+            <input id="currentUser" class="input" placeholder="např. Tygr" />
+          </div>
+          <div class="field" style="margin-top:8px;">
+            <label>Rychlost pro dopočet času na trase</label>
+            <div class="row" style="justify-content:flex-start;">
+              <input id="speedInput" class="small-input" type="number" min="0.5" step="0.1" value="3.5" />
+              <span>km/h</span>
+            </div>
+          </div>
+          <label class="row" style="justify-content:flex-start;"><input id="timeHoverToggle" type="checkbox" checked> Ukazovat čas při najetí na trasu</label>
+          <label class="row" style="justify-content:flex-start;"><input id="liveToggle" type="checkbox" checked> Zobrazit živá stanoviště</label>
+          <label class="row" style="justify-content:flex-start;"><input id="deadToggle" type="checkbox" checked> Zobrazit mrtvá stanoviště</label>
+        </div>
+      </div>
+
+      <div class="section" data-section="live">
+        <button class="section-header" type="button"><span>Živá stanoviště</span><span class="chevron">›</span></button>
+        <div class="section-body" id="liveStations"></div>
+      </div>
+
+      <div class="section" data-section="dead">
+        <button class="section-header" type="button"><span>Mrtvá stanoviště</span><span class="chevron">›</span></button>
+        <div class="section-body" id="deadStations"></div>
+      </div>
+    </div>
+  </aside>
+
+  <script>
+    const API_URL = "https://script.google.com/macros/s/AKfycbxgJ7tM0sZnGOvU_exNFn4BL8l4tazmQgRee-x4RA2_hYfwxqt4S7tfI2Jc_b9-FDOP/exec";
+    const ROUTE_MATCH_THRESHOLD_M = 40;
+    const map = L.map('map');
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+    const bounds = L.latLngBounds([[49.264563, 15.839607], [49.342895, 15.939293]]);
+    map.fitBounds(bounds, {padding: [26, 26]});
+
+    const routes = [{"id": "trasa-1", "title": "Trasa 1", "distance_km": 26.61, "segments": [[[49.287045, 15.857843], [49.287133, 15.859082], [49.28831, 15.861535], [49.288123, 15.863853], [49.287754, 15.865353], [49.288392, 15.865622], [49.288351, 15.86635], [49.288803, 15.867033], [49.289277, 15.870025], [49.291744, 15.869809], [49.296454, 15.866583], [49.297509, 15.867159], [49.299465, 15.864356], [49.300139, 15.863916], [49.30185, 15.863807], [49.302681, 15.86467], [49.304655, 15.864518], [49.306769, 15.863134], [49.307437, 15.862927], [49.307613, 15.863287], [49.307964, 15.865478], [49.30944, 15.868883], [49.309985, 15.869673], [49.311373, 15.870482], [49.312972, 15.873151], [49.312914, 15.87703], [49.31354, 15.878801], [49.314067, 15.8796], [49.317218, 15.882951], [49.317832, 15.884496], [49.318635, 15.885816], [49.321053, 15.892976], [49.321071, 15.893991], [49.320538, 15.894988], [49.32076, 15.896003], [49.320795, 15.896686], [49.320673, 15.896704], [49.320795, 15.896686], [49.320901, 15.897602], [49.320701, 15.898196], [49.320988, 15.898645], [49.321586, 15.899202], [49.322546, 15.898707], [49.323307, 15.900908], [49.325116, 15.902318], [49.329168, 15.904322], [49.330614, 15.9046], [49.331492, 15.905014], [49.331796, 15.904879], [49.331955, 15.904555], [49.332587, 15.902867], [49.332903, 15.901536], [49.333968, 15.900244], [49.334378, 15.900342], [49.335765, 15.902184], [49.337299, 15.90311], [49.337884, 15.903217], [49.33806, 15.902381], [49.338002, 15.901689], [49.33806, 15.902381], [49.337738, 15.905364], [49.337463, 15.906181], [49.336743, 15.907322], [49.336778, 15.907699], [49.337428, 15.908544], [49.337556, 15.909127], [49.33734, 15.909622], [49.33744, 15.910268], [49.337024, 15.910467], [49.336585, 15.911571], [49.335976, 15.912263], [49.335543, 15.912631], [49.335092, 15.912631], [49.334326, 15.917366], [49.334015, 15.918811], [49.333752, 15.919063], [49.3347, 15.920195], [49.335016, 15.920859], [49.336193, 15.924633], [49.336795, 15.925675], [49.336831, 15.927094], [49.337551, 15.927013], [49.338165, 15.928801], [49.339588, 15.930652], [49.339541, 15.932124], [49.340278, 15.933696], [49.340641, 15.936275], [49.340945, 15.936562], [49.342883, 15.937245], [49.342567, 15.93834], [49.341548, 15.938457], [49.340986, 15.938179], [49.339962, 15.938216], [49.339582, 15.93799], [49.338177, 15.938143], [49.337516, 15.936015], [49.337194, 15.935547], [49.334888, 15.935124], [49.331451, 15.936113], [49.330532, 15.937147], [49.32966, 15.937084], [49.326445, 15.937533], [49.325234, 15.938575], [49.324051, 15.939105], [49.321762, 15.938359], [49.321668, 15.939195], [49.321387, 15.939293], [49.32093, 15.937901], [49.320438, 15.93774], [49.319156, 15.935646], [49.315572, 15.932744], [49.312674, 15.929914], [49.311215, 15.929834], [49.309698, 15.930355], [49.308872, 15.929537], [49.307092, 15.928927], [49.306424, 15.928478], [49.305159, 15.927148], [49.304813, 15.926367], [49.303091, 15.925289], [49.301158, 15.922979], [49.300432, 15.922719], [49.299471, 15.922872], [49.299002, 15.922549], [49.296513, 15.917832], [49.29663, 15.91671], [49.295699, 15.915263], [49.296003, 15.914247], [49.296354, 15.91184], [49.296946, 15.909603], [49.297146, 15.909523], [49.296946, 15.909603], [49.296771, 15.910278], [49.295089, 15.910125], [49.294573, 15.909819], [49.293074, 15.910169], [49.292552, 15.91123], [49.290332, 15.914473], [49.289377, 15.914652], [49.288463, 15.915731], [49.287696, 15.916134], [49.286664, 15.915712], [49.285984, 15.914859], [49.284842, 15.915075], [49.28333, 15.914123], [49.282469, 15.914247], [49.281097, 15.915469], [49.280529, 15.915721], [49.279193, 15.914006], [49.278296, 15.915146], [49.277844, 15.915299], [49.277335, 15.916117], [49.275793, 15.916404], [49.275196, 15.916781], [49.275044, 15.916656], [49.274862, 15.915632], [49.274445, 15.915075], [49.273936, 15.913771], [49.273279, 15.913358], [49.271421, 15.913647], [49.270987, 15.914033], [49.270185, 15.9137], [49.26968, 15.914284], [49.267728, 15.915488], [49.265724, 15.915318], [49.264563, 15.91449], [49.265489, 15.912253], [49.267441, 15.910053], [49.267857, 15.909918], [49.268684, 15.90902], [49.269458, 15.9085], [49.269798, 15.906477], [49.271451, 15.903334], [49.271679, 15.902049], [49.272007, 15.90124], [49.2724, 15.898536], [49.273138, 15.8978], [49.273894, 15.895447], [49.274698, 15.891871], [49.275559, 15.888934], [49.275371, 15.888323], [49.274826, 15.887712], [49.274557, 15.887101], [49.274416, 15.885007], [49.274685, 15.883229], [49.275946, 15.879178], [49.276022, 15.876581], [49.274879, 15.875954]]], "color": "#e53935", "offset": -3.5}, {"id": "trasa-2", "title": "Trasa 2", "distance_km": 25.33, "segments": [[[49.287045, 15.857843], [49.287133, 15.859082], [49.28831, 15.861535], [49.288123, 15.863853], [49.287754, 15.865353], [49.288392, 15.865622], [49.288351, 15.86635], [49.288803, 15.867033], [49.289277, 15.870025], [49.291744, 15.869809], [49.296454, 15.866583], [49.297509, 15.867159], [49.299682, 15.864167], [49.300285, 15.86388], [49.301943, 15.863853], [49.305996, 15.860618], [49.306676, 15.859891], [49.308632, 15.856774], [49.310787, 15.854968], [49.315783, 15.849937], [49.317639, 15.850423], [49.318307, 15.85009], [49.318951, 15.850234], [49.319203, 15.848545], [49.319285, 15.846668], [49.319537, 15.845608], [49.320795, 15.845303], [49.321451, 15.84559], [49.322154, 15.845446], [49.323893, 15.846272], [49.324396, 15.846192], [49.325403, 15.84523], [49.326897, 15.8432], [49.327986, 15.842626], [49.329818, 15.842087], [49.331416, 15.839607], [49.33388, 15.841062], [49.33487, 15.840748], [49.335602, 15.840955], [49.335291, 15.842563], [49.335051, 15.845473], [49.336749, 15.84983], [49.336263, 15.851142], [49.336339, 15.852794], [49.336889, 15.85531], [49.3359, 15.860987], [49.335888, 15.862918], [49.335467, 15.864023], [49.335695, 15.864553], [49.336099, 15.864904], [49.337393, 15.864975], [49.337715, 15.865209], [49.337972, 15.865775], [49.338136, 15.866862], [49.337229, 15.870222], [49.335602, 15.872315], [49.335163, 15.874354], [49.334314, 15.875988], [49.334185, 15.876636], [49.334489, 15.880212], [49.334864, 15.881837], [49.335116, 15.885233], [49.335344, 15.886104], [49.336386, 15.888539], [49.336778, 15.890101], [49.337768, 15.897405], [49.337644, 15.899202], [49.338071, 15.899821], [49.338083, 15.900594], [49.338311, 15.90098], [49.33799, 15.901771], [49.33806, 15.902381], [49.337685, 15.905597], [49.336743, 15.907322], [49.336778, 15.907699], [49.337428, 15.908544], [49.337556, 15.909127], [49.33734, 15.909622], [49.33744, 15.910268], [49.337024, 15.910467], [49.336585, 15.911571], [49.335731, 15.912496], [49.33521, 15.912515], [49.334817, 15.913205], [49.334167, 15.913817], [49.332311, 15.914796], [49.331884, 15.91591], [49.331556, 15.916234], [49.331264, 15.917626], [49.330205, 15.917706], [49.329378, 15.920708], [49.32932, 15.921461], [49.328617, 15.922647], [49.327956, 15.925136], [49.327727, 15.925477], [49.327084, 15.925639], [49.326627, 15.926115], [49.326024, 15.92766], [49.32555, 15.930732], [49.324953, 15.932224], [49.322745, 15.935853], [49.321509, 15.937074], [49.321135, 15.936553], [49.32093, 15.937901], [49.320438, 15.93774], [49.319033, 15.93552], [49.315572, 15.932744], [49.312674, 15.929914], [49.311215, 15.929834], [49.309698, 15.930355], [49.308872, 15.929537], [49.307092, 15.928927], [49.306424, 15.928478], [49.305159, 15.927148], [49.304813, 15.926367], [49.303091, 15.925289], [49.301158, 15.922979], [49.300432, 15.922719], [49.299471, 15.922872], [49.299002, 15.922549], [49.296513, 15.917832], [49.29663, 15.91671], [49.295699, 15.915263], [49.295968, 15.914427], [49.296613, 15.910825], [49.296946, 15.909603], [49.297187, 15.909542], [49.296946, 15.909603], [49.296771, 15.910278], [49.295089, 15.910125], [49.294573, 15.909819], [49.293074, 15.910169], [49.292552, 15.91123], [49.290619, 15.914014], [49.289658, 15.907735], [49.290004, 15.905337], [49.290531, 15.90346], [49.290262, 15.900603], [49.290373, 15.899498], [49.290789, 15.8978], [49.291621, 15.895896], [49.291861, 15.894476], [49.292441, 15.89347], [49.292798, 15.891592], [49.293648, 15.889697], [49.29417, 15.889005], [49.294292, 15.888242], [49.294199, 15.887164], [49.293507, 15.885655], [49.293402, 15.884451], [49.292623, 15.882556], [49.292593, 15.881936], [49.29216, 15.881091], [49.290326, 15.879583], [49.290063, 15.88013], [49.289898, 15.880112], [49.28984, 15.8789], [49.289693, 15.878567], [49.288223, 15.878612], [49.287109, 15.879061], [49.286594, 15.878091], [49.284549, 15.878881], [49.28333, 15.878172], [49.282363, 15.876609], [49.281431, 15.876195], [49.281115, 15.876304], [49.28047, 15.87721], [49.279978, 15.877533], [49.278319, 15.876797], [49.277206, 15.877013], [49.276696, 15.876636], [49.276022, 15.876581], [49.275998, 15.877085]]], "color": "#2563eb", "offset": -1.0}, {"id": "trasa-3", "title": "Trasa 3", "distance_km": 25.86, "segments": [[[49.287045, 15.857843], [49.287133, 15.859082], [49.28831, 15.861535], [49.288123, 15.863853], [49.287754, 15.865353], [49.288392, 15.865622], [49.288351, 15.86635], [49.288803, 15.867033], [49.289277, 15.870025], [49.291744, 15.869809], [49.295493, 15.867356], [49.294872, 15.869638], [49.293759, 15.872799], [49.292019, 15.875585], [49.291563, 15.877696], [49.291516, 15.879231], [49.291193, 15.880067], [49.29216, 15.881091], [49.292593, 15.881936], [49.292623, 15.882556], [49.293402, 15.884451], [49.293543, 15.885789], [49.294199, 15.887164], [49.294292, 15.888242], [49.29417, 15.889005], [49.293648, 15.889697], [49.292798, 15.891592], [49.292441, 15.89347], [49.291861, 15.894476], [49.291621, 15.895896], [49.290789, 15.8978], [49.290373, 15.899498], [49.290262, 15.900603], [49.290531, 15.90346], [49.290004, 15.905337], [49.289658, 15.907735], [49.290619, 15.914014], [49.292552, 15.91123], [49.293074, 15.910169], [49.294573, 15.909819], [49.295089, 15.910125], [49.296771, 15.910278], [49.296946, 15.909603], [49.297187, 15.909542], [49.296946, 15.909603], [49.296613, 15.910825], [49.295968, 15.914427], [49.295699, 15.915263], [49.29663, 15.91671], [49.296513, 15.917832], [49.299096, 15.922647], [49.299471, 15.922872], [49.300432, 15.922719], [49.301158, 15.922979], [49.303091, 15.925289], [49.304813, 15.926367], [49.305159, 15.927148], [49.306424, 15.928478], [49.307092, 15.928927], [49.308872, 15.929537], [49.309698, 15.930355], [49.311215, 15.929834], [49.312674, 15.929914], [49.315572, 15.932744], [49.319156, 15.935646], [49.320602, 15.938126], [49.320988, 15.938233], [49.320913, 15.937443], [49.321135, 15.936553], [49.321509, 15.937074], [49.322816, 15.935763], [49.324953, 15.932224], [49.325521, 15.93084], [49.325983, 15.927795], [49.326627, 15.926115], [49.327084, 15.925639], [49.327727, 15.925477], [49.327956, 15.925136], [49.328617, 15.922647], [49.32932, 15.921461], [49.329378, 15.920708], [49.330205, 15.917706], [49.331264, 15.917626], [49.331556, 15.916234], [49.331884, 15.91591], [49.332311, 15.914796], [49.334167, 15.913817], [49.334817, 15.913205], [49.33521, 15.912515], [49.335731, 15.912496], [49.336585, 15.911571], [49.337024, 15.910467], [49.33744, 15.910268], [49.33734, 15.909622], [49.337556, 15.909127], [49.337428, 15.908544], [49.336778, 15.907699], [49.336743, 15.907322], [49.337685, 15.905597], [49.33806, 15.902381], [49.33799, 15.901771], [49.338311, 15.90098], [49.338083, 15.900594], [49.338071, 15.899821], [49.337644, 15.899202], [49.337768, 15.897405], [49.336778, 15.890101], [49.336386, 15.888539], [49.335344, 15.886104], [49.335116, 15.885233], [49.334864, 15.881837], [49.334489, 15.880212], [49.334185, 15.876636], [49.334314, 15.875988], [49.335163, 15.874354], [49.335602, 15.872315], [49.337054, 15.870572], [49.337275, 15.870088], [49.338124, 15.867033], [49.338043, 15.86608], [49.337715, 15.865209], [49.337393, 15.864975], [49.336099, 15.864904], [49.335695, 15.864553], [49.335467, 15.864023], [49.334876, 15.865587], [49.334653, 15.866952], [49.334378, 15.867527], [49.333412, 15.868748], [49.333102, 15.869422], [49.332698, 15.869396], [49.332523, 15.869916], [49.332036, 15.870527], [49.331773, 15.870788], [49.331486, 15.870751], [49.329824, 15.869206], [49.328196, 15.863969], [49.325251, 15.860717], [49.32394, 15.856819], [49.323085, 15.854968], [49.322353, 15.853918], [49.321586, 15.853127], [49.320163, 15.852956], [49.319209, 15.85248], [49.318945, 15.851735], [49.318951, 15.850234], [49.318307, 15.85009], [49.317639, 15.850423], [49.315783, 15.849937], [49.310787, 15.854968], [49.308632, 15.856774], [49.306295, 15.86035], [49.301943, 15.863853], [49.300285, 15.86388], [49.299682, 15.864167], [49.297907, 15.86652], [49.29796, 15.866906], [49.297854, 15.866629], [49.297444, 15.867168], [49.296454, 15.866583], [49.291744, 15.869809], [49.287097, 15.870428], [49.285592, 15.869396], [49.284379, 15.870266], [49.282193, 15.870419], [49.279996, 15.871633], [49.277927, 15.87209], [49.276022, 15.876581], [49.274621, 15.875764]]], "color": "#16a34a", "offset": 1.0}, {"id": "trasa-mladsich-k-javoru", "title": "Trasa mladších k Javoru", "distance_km": 2.31, "segments": [[[49.274704, 15.875836], [49.276022, 15.876581], [49.277927, 15.87209], [49.280546, 15.871398], [49.282375, 15.870392], [49.282691, 15.869979], [49.283177, 15.868874], [49.283688, 15.865101], [49.283757, 15.862855], [49.284162, 15.860969], [49.285522, 15.859424], [49.285973, 15.858417], [49.28633, 15.856882], [49.286934, 15.857411], [49.287133, 15.858067], [49.287133, 15.858103]]], "color": "#8b5cf6", "offset": 3.5}];
+    const fallbackStations = [{"id": "velky-javor", "name": "Velký javor", "type": "live", "lat": 49.28699, "lon": 15.8579119, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "radslavice", "name": "Radslavice", "type": "live", "lat": 49.33808, "lon": 15.90172, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "benetice", "name": "Benetice", "type": "live", "lat": 49.2954717, "lon": 15.867305, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "hroznatin", "name": "Hroznatín", "type": "live", "lat": 49.2971708, "lon": 15.9096731, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "bochovice", "name": "Bochovice", "type": "dead", "lat": 49.3206672, "lon": 15.89664, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "pod-kopaninami", "name": "Pod Kopaninami", "type": "dead", "lat": 49.342895, "lon": 15.9372644, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "novy-teleckov", "name": "Nový Telečkov", "type": "dead", "lat": 49.3209489, "lon": 15.9377603, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "zvonice-preckov", "name": "Zvonice Přeckov", "type": "dead", "lat": 49.2759483, "lon": 15.9164931, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "rozcestnik-rendlik", "name": "Rozcestník Rendlik", "type": "dead", "lat": 49.3354619, "lon": 15.8640208, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "svatoslav-u-rybnika", "name": "Svatoslav u rybníka", "type": "dead", "lat": 49.3184578, "lon": 15.8500903, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}, {"id": "taboriste", "name": "Tábořiště", "type": "camp", "lat": 49.2750505, "lon": 15.8761597, "responsible_setup": "", "responsible_day": "", "activity_description": "", "cipher_ready": false, "cipher_placed": false, "drive_link": "", "note": "", "visible": true}];
+    let stations = [];
+    const routeLayers = {};
+    const progressLayers = {};
+    const stationMarkers = {};
+    let stationLayerLive = L.layerGroup().addTo(map);
+    let stationLayerDead = L.layerGroup().addTo(map);
+    let stationLayerCamp = L.layerGroup().addTo(map);
+
+    function setStatus(text, kind='') {
+      const el = document.getElementById('apiStatus');
+      el.textContent = text;
+      el.className = 'status-line' + (kind ? ' ' + kind : '');
+    }
+
+    let jsonpQueue = [];
+    let jsonpActive = false;
+
+    // Stabilní callback místo náhodného názvu. Apps Script vrací: pokladovkaReceive({...});
+    // Tohle je spolehlivější pro lokální HTML i GitHub Pages.
+    window.pokladovkaReceive = function(data) {
+      const current = jsonpQueue[0];
+      if (!current) return;
+      current.done = true;
+      current.resolve(data);
+      finishJsonpRequest();
+    };
+
+    function finishJsonpRequest() {
+      const current = jsonpQueue.shift();
+      if (current) {
+        clearTimeout(current.timeout);
+        if (current.script && current.script.parentNode) current.script.parentNode.removeChild(current.script);
+      }
+      jsonpActive = false;
+      runNextJsonpRequest();
+    }
+
+    function runNextJsonpRequest() {
+      if (jsonpActive || jsonpQueue.length === 0) return;
+      jsonpActive = true;
+      const req = jsonpQueue[0];
+
+      const script = document.createElement('script');
+      script.async = true;
+      script.crossOrigin = 'anonymous';
+      script.src = req.src;
+      req.script = script;
+
+      req.timeout = setTimeout(() => {
+        if (req.done) return;
+        req.done = true;
+        req.reject(new Error('Timeout při komunikaci s backendem. Testovaná URL: ' + req.src));
+        finishJsonpRequest();
+      }, 60000);
+
+      script.onerror = () => {
+        console.warn('Script tag nahlásil onerror, ještě čekám na JSONP callback:', req.src);
+        // Některé redirecty Apps Scriptu hlásí onerror i když callback nakonec doběhne.
+        // Proto necháváme rozhodnout až timeout.
+      };
+
+      document.head.appendChild(script);
+    }
+
+    function jsonp(action, params={}) {
+      return new Promise((resolve, reject) => {
+        const query = new URLSearchParams({ action, callback: 'pokladovkaReceive', _t: Date.now() });
+        Object.entries(params).forEach(([k,v]) => {
+          if (v !== undefined && v !== null) query.set(k, String(v));
+        });
+        const src = API_URL + '?' + query.toString();
+        jsonpQueue.push({ src, resolve, reject, done: false, timeout: null, script: null });
+        runNextJsonpRequest();
+      });
+    }
+
+    function toBool(v) {
+      if (v === true) return true;
+      if (v === false) return false;
+      if (typeof v === 'string') return v.toLowerCase() === 'true' || v === '1';
+      return Boolean(v);
+    }
+    function val(v) { return v === undefined || v === null ? '' : String(v); }
+    function escapeHtml(str) {
+      return val(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+    function normalizeStation(st) {
+      return {
+        id: val(st.id),
+        name: val(st.name),
+        type: val(st.type || 'live'),
+        lat: Number(st.lat),
+        lon: Number(st.lon),
+        responsible_setup: val(st.responsible_setup),
+        responsible_day: val(st.responsible_day),
+        activity_description: val(st.activity_description),
+        cipher_ready: toBool(st.cipher_ready),
+        cipher_placed: toBool(st.cipher_placed),
+        drive_link: val(st.drive_link),
+        note: val(st.note),
+        visible: st.visible === '' || st.visible === undefined ? true : toBool(st.visible),
+        updated_at: val(st.updated_at),
+        updated_by: val(st.updated_by),
+      };
+    }
+
+    function haversineM(a,b) {
+      const R = 6371000;
+      const p1 = a[0] * Math.PI/180, p2 = b[0] * Math.PI/180;
+      const dp = (b[0]-a[0]) * Math.PI/180, dl = (b[1]-a[1]) * Math.PI/180;
+      const x = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+      return 2*R*Math.asin(Math.sqrt(x));
+    }
+    function approxXY(lat, lon, refLat, refLon) {
+      return [(lon-refLon)*Math.cos(refLat*Math.PI/180)*111320, (lat-refLat)*110540];
+    }
+    function pointSegmentDistanceM(p,a,b) {
+      const refLat = (p[0]+a[0]+b[0])/3, refLon = (p[1]+a[1]+b[1])/3;
+      const [px,py] = approxXY(p[0],p[1],refLat,refLon);
+      const [ax,ay] = approxXY(a[0],a[1],refLat,refLon);
+      const [bx,by] = approxXY(b[0],b[1],refLat,refLon);
+      const dx = bx-ax, dy = by-ay;
+      if (dx === 0 && dy === 0) return Math.hypot(px-ax, py-ay);
+      let t = ((px-ax)*dx + (py-ay)*dy)/(dx*dx+dy*dy);
+      t = Math.max(0, Math.min(1, t));
+      const qx = ax+t*dx, qy = ay+t*dy;
+      return Math.hypot(px-qx, py-qy);
+    }
+    function routeMinDistanceM(route, point) {
+      let best = Infinity;
+      for (const seg of route.segments) {
+        for (let i=0; i<seg.length-1; i++) {
+          const d = pointSegmentDistanceM(point, seg[i], seg[i+1]);
+          if (d < best) best = d;
+        }
+      }
+      return best;
+    }
+    function stationRouteMatches(st) {
+      const point = [st.lat, st.lon];
+      return routes.map(r => ({...r, distance_m: routeMinDistanceM(r, point)}))
+        .filter(r => r.distance_m <= ROUTE_MATCH_THRESHOLD_M)
+        .map(r => ({id:r.id, title:r.title, color:r.color, distance_m:Math.round(r.distance_m*10)/10}));
+    }
+
+    function routeDistanceAtLatLng(route, latlng) {
+      const p = [latlng.lat, latlng.lng];
+      let best = {distToLine: Infinity, routeM: 0};
+      let cumulative = 0;
+      for (const seg of route.segments) {
+        for (let i=0; i<seg.length-1; i++) {
+          const a = seg[i], b = seg[i+1];
+          const segLen = haversineM(a,b);
+          const refLat = (p[0]+a[0]+b[0])/3, refLon = (p[1]+a[1]+b[1])/3;
+          const [px,py] = approxXY(p[0],p[1],refLat,refLon);
+          const [ax,ay] = approxXY(a[0],a[1],refLat,refLon);
+          const [bx,by] = approxXY(b[0],b[1],refLat,refLon);
+          const dx = bx-ax, dy = by-ay;
+          let t = dx === 0 && dy === 0 ? 0 : ((px-ax)*dx + (py-ay)*dy)/(dx*dx+dy*dy);
+          t = Math.max(0, Math.min(1, t));
+          const qx = ax+t*dx, qy = ay+t*dy;
+          const dLine = Math.hypot(px-qx, py-qy);
+          if (dLine < best.distToLine) best = {distToLine:dLine, routeM:cumulative + segLen*t};
+          cumulative += segLen;
+        }
+      }
+      return best.routeM/1000;
+    }
+    function formatTime(hours) {
+      if (!Number.isFinite(hours)) return '';
+      const mins = Math.round(hours*60);
+      const h = Math.floor(mins/60), m = mins%60;
+      return h > 0 ? `${h} h ${m} min` : `${m} min`;
+    }
+
+    function initPanel() {
+      document.getElementById('panelToggle').onclick = () => document.getElementById('sidePanel').classList.add('open');
+      document.getElementById('panelClose').onclick = () => document.getElementById('sidePanel').classList.remove('open');
+      document.querySelectorAll('.section-header').forEach(btn => btn.addEventListener('click', () => btn.closest('.section').classList.toggle('open')));
+      const user = localStorage.getItem('pokladovka-current-user') || '';
+      document.getElementById('currentUser').value = user;
+      document.getElementById('currentUser').addEventListener('input', e => localStorage.setItem('pokladovka-current-user', e.target.value));
+      const speed = localStorage.getItem('pokladovka-speed') || '3.5';
+      document.getElementById('speedInput').value = speed;
+      document.getElementById('speedInput').addEventListener('input', e => localStorage.setItem('pokladovka-speed', e.target.value));
+      document.getElementById('liveToggle').addEventListener('change', updateStationLayerVisibility);
+      document.getElementById('deadToggle').addEventListener('change', updateStationLayerVisibility);
+    }
+
+    function currentSpeed() {
+      const n = Number(document.getElementById('speedInput').value);
+      return Number.isFinite(n) && n > 0 ? n : 3.5;
+    }
+
+    function renderRoutes() {
+      const root = document.getElementById('routesSection');
+      root.innerHTML = routes.map(route => `
+        <div class="route-row">
+          <div class="route-main">
+            <label class="route-name"><input type="checkbox" class="route-visibility" data-route-id="${route.id}" checked><span class="swatch" style="background:${route.color}"></span><span>${escapeHtml(route.title)}</span></label>
+            <span class="muted">${route.distance_km.toFixed(2)} km</span>
+            <button class="btn secondary gpx-download" data-route-id="${route.id}">GPX</button>
+          </div>
+          <div class="tracking-box">
+            <label class="row" style="justify-content:flex-start;"><input type="checkbox" class="tracking-enabled" data-route-id="${route.id}"> Sledovat tým / ušlou část</label>
+            <div class="tracking-controls">
+              <input class="tracking-range" data-route-id="${route.id}" type="range" min="0" max="${route.distance_km}" step="0.1" value="0">
+              <input class="tracking-km" data-route-id="${route.id}" type="number" min="0" max="${route.distance_km}" step="0.1" value="0">
+              <input class="tracking-color" data-route-id="${route.id}" type="color" value="#111827">
+              <span class="tracking-value" data-route-id="${route.id}">0.0 km</span>
+            </div>
+          </div>
+        </div>`).join('') + `
+        <div class="route-row"><div class="route-main"><span class="route-name"><span class="flag-mini"></span><span>Tábořiště</span></span><span class="muted">modrá vlaječka</span></div></div>`;
+
+      routes.forEach(route => {
+        const group = L.layerGroup();
+        route.segments.forEach(seg => {
+          L.polyline(seg, {color:'#fff', weight:5, opacity:0.92, offset:route.offset, lineCap:'round', lineJoin:'round'}).addTo(group);
+          const line = L.polyline(seg, {color:route.color, weight:3, opacity:0.97, offset:route.offset, lineCap:'round', lineJoin:'round'}).addTo(group);
+          line.bindTooltip('', {sticky:true});
+          line.on('mousemove', e => {
+            if (!document.getElementById('timeHoverToggle').checked) { line.setTooltipContent(`${route.title} — ${route.distance_km.toFixed(2)} km`); return; }
+            const km = routeDistanceAtLatLng(route, e.latlng);
+            const time = formatTime(km / currentSpeed());
+            line.setTooltipContent(`${route.title}<br>${km.toFixed(1)} km od startu<br>${time} při ${currentSpeed().toFixed(1)} km/h`);
+          });
+        });
+        group.addTo(map);
+        routeLayers[route.id] = group;
+      });
+
+      document.querySelectorAll('.route-visibility').forEach(ch => ch.addEventListener('change', e => {
+        const id = e.target.dataset.routeId;
+        const checked = e.target.checked;
+        const layer = routeLayers[id];
+        if (checked) { layer.addTo(map); if (progressLayers[id]) progressLayers[id].addTo(map); }
+        else { layer.remove(); if (progressLayers[id]) progressLayers[id].remove(); }
+      }));
+      document.querySelectorAll('.gpx-download').forEach(btn => btn.addEventListener('click', e => {
+        const route = routes.find(r => r.id === e.target.dataset.routeId);
+        downloadText(route.id + '.gpx', routeToGpx(route));
+      }));
+      initTrackingControls();
+    }
+
+    function routeToGpx(route) {
+      const now = new Date().toISOString();
+      const trksegs = route.segments
+        .map(seg => {
+          const points = seg
+            .map(p => `  <trkpt lat="${p[0]}" lon="${p[1]}"></trkpt>`)
+            .join('\n');
+          return `<trkseg>\n${points}\n</trkseg>`;
+        })
+        .join('\n');
+
+      return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="pokladovka" xmlns="http://www.topografix.com/GPX/1/1">\n  <metadata><time>${now}</time></metadata>\n  <trk><name>${escapeXml(route.title)}</name>\n${trksegs}\n  </trk>\n</gpx>`;
+    }
+    function escapeXml(s) { return val(s).replace(/[<>&'"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c])); }
+    function downloadText(filename, text) {
+      const blob = new Blob([text], {type:'application/gpx+xml;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    }
+
+    function routePointAtKm(route, targetKm) {
+      let remaining = targetKm * 1000;
+      for (const seg of route.segments) {
+        for (let i=0; i<seg.length-1; i++) {
+          const a = seg[i], b = seg[i+1];
+          const d = haversineM(a,b);
+          if (remaining <= d) {
+            const t = d === 0 ? 0 : remaining/d;
+            return [a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t];
+          }
+          remaining -= d;
+        }
+      }
+      const lastSeg = route.segments[route.segments.length-1];
+      return lastSeg[lastSeg.length-1];
+    }
+    function partialSegments(route, targetKm) {
+      const out = [];
+      let remaining = targetKm * 1000;
+      for (const seg of route.segments) {
+        const partial = [];
+        if (seg.length) partial.push(seg[0]);
+        for (let i=0; i<seg.length-1; i++) {
+          const a = seg[i], b = seg[i+1];
+          const d = haversineM(a,b);
+          if (remaining >= d) { partial.push(b); remaining -= d; }
+          else {
+            if (remaining > 0) {
+              const t = d === 0 ? 0 : remaining/d;
+              partial.push([a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t]);
+            }
+            if (partial.length > 1) out.push(partial);
+            return out;
+          }
+        }
+        if (partial.length > 1) out.push(partial);
+      }
+      return out;
+    }
+    function setTrackingKm(routeId, km) {
+      const route = routes.find(r => r.id === routeId);
+      const max = route ? route.distance_km : 0;
+      const safe = Math.max(0, Math.min(max, Number.isFinite(km) ? km : 0));
+      const range = document.querySelector(`.tracking-range[data-route-id="${routeId}"]`);
+      const number = document.querySelector(`.tracking-km[data-route-id="${routeId}"]`);
+      const value = document.querySelector(`.tracking-value[data-route-id="${routeId}"]`);
+      if (range) range.value = safe;
+      if (number) number.value = safe.toFixed(1);
+      if (value) value.textContent = safe.toFixed(1) + ' km';
+      return safe;
+    }
+    function updateTracking(routeId) {
+      const route = routes.find(r => r.id === routeId);
+      if (!route) return;
+      const enabled = document.querySelector(`.tracking-enabled[data-route-id="${routeId}"]`)?.checked;
+      const km = setTrackingKm(routeId, Number(document.querySelector(`.tracking-km[data-route-id="${routeId}"]`)?.value || 0));
+      const color = document.querySelector(`.tracking-color[data-route-id="${routeId}"]`)?.value || '#111827';
+      localStorage.setItem(`tracking-enabled-${routeId}`, enabled ? '1':'0');
+      localStorage.setItem(`tracking-km-${routeId}`, String(km));
+      localStorage.setItem(`tracking-color-${routeId}`, color);
+      if (progressLayers[routeId]) { progressLayers[routeId].remove(); progressLayers[routeId] = null; }
+      if (!enabled || km <= 0) return;
+      const layer = L.layerGroup();
+      partialSegments(route, km).forEach(seg => L.polyline(seg, {color, weight:3, opacity:0.92, offset:route.offset, lineCap:'round', lineJoin:'round'}).addTo(layer));
+      if (document.querySelector(`.route-visibility[data-route-id="${routeId}"]`)?.checked ?? true) layer.addTo(map);
+      progressLayers[routeId] = layer;
+    }
+    function initTrackingControls() {
+      routes.forEach(route => {
+        const enabled = localStorage.getItem(`tracking-enabled-${route.id}`) === '1';
+        const km = Number(localStorage.getItem(`tracking-km-${route.id}`) || 0);
+        const color = localStorage.getItem(`tracking-color-${route.id}`) || '#111827';
+        document.querySelector(`.tracking-enabled[data-route-id="${route.id}"]`).checked = enabled;
+        document.querySelector(`.tracking-color[data-route-id="${route.id}"]`).value = color;
+        setTrackingKm(route.id, km);
+        updateTracking(route.id);
+      });
+      document.querySelectorAll('.tracking-enabled, .tracking-range, .tracking-km, .tracking-color').forEach(el => {
+        const id = el.dataset.routeId;
+        if (el.classList.contains('tracking-range')) el.addEventListener('input', e => { setTrackingKm(id, Number(e.target.value)); updateTracking(id); });
+        else el.addEventListener('input', () => updateTracking(id));
+        el.addEventListener('change', () => updateTracking(id));
+      });
+    }
+
+    function stationStatusLabel(st) {
+      if (st.type !== 'dead') return '';
+      if (st.cipher_ready && st.cipher_placed) return 'na místě';
+      if (st.cipher_ready && !st.cipher_placed) return 'připraveno';
+      return 'nepřipraveno';
+    }
+    function buildPopup(st) {
+      const matches = stationRouteMatches(st);
+      const routeHtml = matches.length ? matches.map(r => `<span style="display:inline-block;width:18px;height:6px;border-radius:99px;background:${r.color};margin-right:4px;"></span>${escapeHtml(r.title)}`).join('<br>') : 'bez přiřazené trasy';
+      const link = st.drive_link ? `<br><a href="${escapeHtml(st.drive_link)}" target="_blank" rel="noopener">Otevřít Google Disk</a>` : '';
+      const status = st.type === 'dead' ? `<br><strong>Stav:</strong> ${stationStatusLabel(st)}` : '';
+      const resp = st.responsible_setup ? `<br><strong>${st.type === 'live' ? 'Připravuje' : 'Zodpovědný'}:</strong> ${escapeHtml(st.responsible_setup)}` : '';
+      const day = st.type === 'live' && st.responsible_day ? `<br><strong>Na stanovišti:</strong> ${escapeHtml(st.responsible_day)}` : '';
+      const desc = st.type === 'live' && st.activity_description ? `<br><strong>Co se děje:</strong><div class="popup-note">${escapeHtml(st.activity_description)}</div>` : '';
+      const note = st.note ? `<br><strong>Poznámka:</strong><div class="popup-note">${escapeHtml(st.note)}</div>` : '<br><span class="muted">Bez poznámky.</span>';
+      return `<strong>${escapeHtml(st.name)}</strong><br>${st.lat.toFixed(7)}, ${st.lon.toFixed(7)}${status}${resp}${day}${desc}${link}<br><br><strong>Trasy:</strong><br>${routeHtml}${note}`;
+    }
+    function createStationMarker(st) {
+      if (st.type === 'camp') {
+        const campIcon = L.divIcon({className:'camp-flag', html:'<div class="flag"></div>', iconSize:[18,22], iconAnchor:[4,21], popupAnchor:[8,-18]});
+        return L.marker([st.lat, st.lon], {icon:campIcon}).bindPopup(buildPopup(st)).bindTooltip(st.name);
+      }
+      const style = st.type === 'dead' ? {radius:7, color:'#000', weight:2, fillColor:'#6b7280', fillOpacity:1} : {radius:7, color:'#000', weight:2, fillColor:'#f59e0b', fillOpacity:1};
+      return L.circleMarker([st.lat, st.lon], style).bindPopup(buildPopup(st)).bindTooltip(st.name);
+    }
+    function updateStationMarker(st) {
+      const marker = stationMarkers[st.id];
+      if (marker) marker.setPopupContent(buildPopup(st));
+    }
+    function updateStationLayerVisibility() {
+      const showLive = document.getElementById('liveToggle').checked;
+      const showDead = document.getElementById('deadToggle').checked;
+      if (showLive) stationLayerLive.addTo(map); else stationLayerLive.remove();
+      if (showDead) stationLayerDead.addTo(map); else stationLayerDead.remove();
+      stationLayerCamp.addTo(map);
+    }
+
+    function renderStations() {
+      stationLayerLive.clearLayers(); stationLayerDead.clearLayers(); stationLayerCamp.clearLayers();
+      for (const key in stationMarkers) delete stationMarkers[key];
+      document.getElementById('liveStations').innerHTML = '';
+      document.getElementById('deadStations').innerHTML = '';
+      stations.filter(st => st.visible).forEach(st => {
+        const marker = createStationMarker(st);
+        stationMarkers[st.id] = marker;
+        if (st.type === 'dead') marker.addTo(stationLayerDead);
+        else if (st.type === 'camp') marker.addTo(stationLayerCamp);
+        else marker.addTo(stationLayerLive);
+      });
+      renderStationList('liveStations', stations.filter(st => st.type === 'live' && st.visible));
+      renderStationList('deadStations', stations.filter(st => st.type === 'dead' && st.visible));
+      updateStationLayerVisibility();
+    }
+    function routeSwatches(st) {
+      const matches = stationRouteMatches(st);
+      return matches.length ? matches.map(r => `<span class="mini-route" style="background:${r.color}" title="${escapeHtml(r.title)}"></span>`).join('') : '<span class="muted">bez trasy</span>';
+    }
+    function renderStationList(containerId, list) {
+      const root = document.getElementById(containerId);
+      root.innerHTML = list.map(st => stationCardHtml(st)).join('');
+      root.querySelectorAll('.station-head').forEach(btn => btn.addEventListener('click', () => {
+        const id = btn.dataset.stationId;
+        const card = btn.closest('.station-card');
+        card.classList.toggle('open');
+        const marker = stationMarkers[id];
+        if (marker) { map.setView(marker.getLatLng ? marker.getLatLng() : [stations.find(s=>s.id===id).lat, stations.find(s=>s.id===id).lon], Math.max(map.getZoom(), 14), {animate:true}); marker.openPopup(); }
+      }));
+      root.querySelectorAll('input, textarea').forEach(el => el.addEventListener('input', () => updateLocalStationFromForm(el.closest('.station-card').dataset.stationId)));
+      root.querySelectorAll('.station-save').forEach(btn => btn.addEventListener('click', () => saveStation(btn.dataset.stationId)));
+    }
+    function stationCardHtml(st) {
+      const typeClass = st.type === 'dead' ? 'dead' : 'live';
+      const deadFields = st.type === 'dead' ? `
+        <div class="checkbox-row">
+          <label><input type="checkbox" data-field="cipher_ready" ${st.cipher_ready ? 'checked' : ''}> Šifra připravená</label>
+          <label><input type="checkbox" data-field="cipher_placed" ${st.cipher_placed ? 'checked' : ''}> Šifra na místě</label>
+        </div>` : '';
+      const liveFields = st.type === 'live' ? `
+        <div class="field"><label>Člověk na stanovišti během dne</label><input class="input" data-field="responsible_day" value="${escapeHtml(st.responsible_day)}" placeholder="např. Matěj + Tereza"></div>
+        <div class="field"><label>Co se na stanovišti má dít</label><textarea class="textarea" data-field="activity_description" placeholder="Popis programu / úkolu">${escapeHtml(st.activity_description)}</textarea></div>` : '';
+      const mainResponsibleLabel = st.type === 'live' ? 'Člověk, který připravuje stanoviště' : 'Vedoucí zodpovědný za stanoviště';
+      const status = st.type === 'dead' ? `<span class="muted">${stationStatusLabel(st)}</span>` : '';
+      return `<div class="station-card" data-station-id="${escapeHtml(st.id)}">
+        <button class="station-head" type="button" data-station-id="${escapeHtml(st.id)}">
+          <span class="station-left"><span class="dot ${typeClass}"></span><span class="station-name">${escapeHtml(st.name)}</span>${status}</span>
+          <span class="station-routes">${routeSwatches(st)}</span>
+        </button>
+        <div class="station-body">
+          <div class="station-grid">
+            <div class="field"><label>${mainResponsibleLabel}</label><input class="input" data-field="responsible_setup" value="${escapeHtml(st.responsible_setup)}" placeholder="např. Tygr"></div>
+            ${liveFields}
+            ${deadFields}
+            <div class="field"><label>Odkaz na Google Disk</label><input class="input" data-field="drive_link" value="${escapeHtml(st.drive_link)}" placeholder="https://drive.google.com/..."></div>
+            <div class="field"><label>Poznámka</label><textarea class="textarea" data-field="note" placeholder="Poznámka ke stanovišti">${escapeHtml(st.note)}</textarea></div>
+          </div>
+          <div class="station-actions"><button class="btn save station-save" data-station-id="${escapeHtml(st.id)}">Uložit online</button><span class="station-save-state" data-save-state="${escapeHtml(st.id)}">${st.updated_at ? 'Upraveno: ' + escapeHtml(st.updated_at) : ''}</span></div>
+        </div>
+      </div>`;
+    }
+    function updateLocalStationFromForm(id) {
+      const st = stations.find(s => s.id === id);
+      const card = document.querySelector(`.station-card[data-station-id="${CSS.escape(id)}"]`);
+      if (!st || !card) return;
+      card.querySelectorAll('[data-field]').forEach(el => {
+        const field = el.dataset.field;
+        st[field] = el.type === 'checkbox' ? el.checked : el.value;
+      });
+      updateStationMarker(st);
+      const state = card.querySelector(`[data-save-state="${CSS.escape(id)}"]`);
+      if (state) state.textContent = 'Neuložené změny';
+    }
+    async function saveStation(id) {
+      updateLocalStationFromForm(id);
+      const st = stations.find(s => s.id === id);
+      const state = document.querySelector(`[data-save-state="${CSS.escape(id)}"]`);
+      const btn = document.querySelector(`.station-save[data-station-id="${CSS.escape(id)}"]`);
+      if (!st) return;
+      const updatedBy = document.getElementById('currentUser').value || '';
+      const params = {
+        id: st.id,
+        responsible_setup: st.responsible_setup,
+        responsible_day: st.responsible_day,
+        activity_description: st.activity_description,
+        cipher_ready: st.cipher_ready,
+        cipher_placed: st.cipher_placed,
+        drive_link: st.drive_link,
+        note: st.note,
+        visible: st.visible,
+        updated_by: updatedBy
+      };
+      try {
+        if (btn) btn.disabled = true;
+        if (state) state.textContent = 'Ukládám…';
+        const result = await jsonp('updateStation', params);
+        if (!result.ok) throw new Error(result.error || 'Backend vrátil chybu');
+        Object.assign(st, normalizeStation(result.station));
+        updateStationMarker(st);
+        if (state) state.textContent = 'Uloženo online';
+        setStatus('Uloženo do Google Sheets.', 'ok');
+      } catch (err) {
+        if (state) state.textContent = 'Chyba ukládání';
+        setStatus('Chyba ukládání: ' + err.message, 'err');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function loadStations() {
+      try {
+        setStatus('Načítám data z Google Sheets…');
+        const result = await jsonp('getStations');
+        if (!result.ok) throw new Error(result.error || 'Backend vrátil chybu');
+        stations = result.stations.map(normalizeStation).filter(st => st.id && Number.isFinite(st.lat) && Number.isFinite(st.lon));
+        setStatus('Data načtena z Google Sheets.', 'ok');
+      } catch (err) {
+        console.error(err);
+        stations = fallbackStations.map(normalizeStation);
+        setStatus('Nepodařilo se načíst Google Sheets, používám záložní lokální data. ' + err.message, 'err');
+      }
+      renderStations();
+    }
+
+    initPanel();
+    renderRoutes();
+    loadStations();
+  </script>
+</body>
+</html>
